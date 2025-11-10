@@ -1,0 +1,47 @@
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index", "oci_push")
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("@tar.bzl", "mutate", "tar")
+
+go_library(
+    name = "main_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/johansja/bazeloci",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "main",
+    embed = [":main_lib"],
+)
+
+# Put app go_binary into a tar layer.
+tar(
+    name = "app_layer",
+    srcs = ["//:main"],
+    out = "app_layer.tar",
+    compress = "gzip",
+    include_runfiles = False,
+    mutate = mutate(strip_prefix = "main_"),
+)
+
+oci_image(
+    name = "image",
+    base = "@distroless_static",
+    entrypoint = ["/main"],
+    tars = [":app_layer"],
+)
+
+oci_image_index(
+    name = "image_multiarch",
+    images = [":image"],
+    platforms = [
+        "@rules_go//go/toolchain:linux_amd64",
+    ],
+)
+
+oci_push(
+    name = "push",
+    image = ":image_multiarch",
+    remote_tags = ["latest"],
+    repository = "johansja/bazeloci",
+)
